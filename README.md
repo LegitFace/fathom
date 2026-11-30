@@ -2,7 +2,7 @@
 
 Built on [Quickshell](https://quickshell.org) for [niri](https://github.com/YaLTeR/niri) and [Hyprland](https://hypr.land). Designed to stay light (~90 MB PSS, ~0% idle CPU on two monitors) with Vulkan rendering, on-demand popup windows, ten dark/light colour presets, GPU-drawn wallpapers, and live settings.
 
-![Fathom desktop screenshot](assets/screenshot.jpg)
+![Fathom desktop screenshot](assets/screenshot.png)
 
 ## Features
 
