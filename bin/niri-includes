@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# niri-includes check|fix <niri dir>
+#   check: prints "deco", "binds" if included, and "override <file>" for every include that
+#          comes after fathom.kdl and sets decorations (later includes win in niri).
+#   fix:   backs config.kdl up, then moves the fathom.kdl include to the end (optional, so a
+#          missing fathom.kdl never breaks niri's config).
+set -u
+mode=$1 dir=$2 cfg=$2/config.kdl
+pat='^\s*include\s+(optional=true\s+)?"fathom.kdl"'
+case $mode in
+check)
+    grep -qE "$pat" "$cfg" && echo deco
+    grep -qE '^\s*include\s+(optional=true\s+)?"fathom-binds.kdl"' "$cfg" && echo binds
+    line=$(grep -nE "$pat" "$cfg" | tail -1 | cut -d: -f1)
+    [ -n "$line" ] || exit 0
+    tail -n +"$((line + 1))" "$cfg" | grep -oE '^\s*include\s+(optional=true\s+)?"[^"]+"' | grep -oE '"[^"]+"' | tr -d '"' |
+    while read -r f; do
+        [ "$f" = fathom-binds.kdl ] && continue
+        p=$f; [ "${p#/}" = "$p" ] && p=$dir/$f
+        grep -qE 'focus-ring|border|shadow|geometry-corner-radius|tab-indicator' "$p" 2>/dev/null && echo "override $f"
+    done
+    ;;
+fix)
+    state=${XDG_STATE_HOME:-$HOME/.local/state}/fathom
+    mkdir -p "$state"
+    backup=$state/config.kdl.$(date +%Y%m%d-%H%M%S).bak
+    cp "$cfg" "$backup"
+    tmp=$(mktemp)
+    grep -vE "$pat" "$cfg" > "$tmp"
+    [ -n "$(tail -c1 "$tmp")" ] && echo >> "$tmp"
+    echo 'include optional=true "fathom.kdl"' >> "$tmp"
+    cat "$tmp" > "$cfg"    # write through, keeps symlinks/inode
+    rm -f "$tmp"
+    echo "backup $backup"
+    ;;
+esac

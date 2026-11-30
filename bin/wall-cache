@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# wall-cache <WxH> <crop|fit> <file>... : prints "<file><TAB><scaled copy>" for each file.
+# Scales with vipsthumbnail (streaming, low memory even for 8K PNGs) into ~/.cache/fathom/walls,
+# keyed on path, mtime, size and mode, so each image is scaled once. Without vips it prints the
+# original path and the shell decodes it itself.
+size=$1 mode=$2
+shift 2
+dir=${XDG_CACHE_HOME:-$HOME/.cache}/fathom/walls
+mkdir -p "$dir"
+small=0; [ "${size%%x*}" -le 640 ] && small=1   # thumbnails: jpeg is plenty
+for f in "$@"; do
+    out=$f
+    if command -v vipsthumbnail >/dev/null && [ -f "$f" ]; then
+        key=$(printf '%s|%s|%s|%s' "$f" "$(stat -c %Y "$f")" "$size" "$mode" | md5sum | cut -c1-20)
+        ext=png; [ $small = 1 ] && ext=jpg
+        cand=$dir/$key.$ext
+        if [ ! -s "$cand" ]; then
+            # Under another name first: two monitors of one size ask for the same file at once, and a
+            # half-written one must never count as done.
+            tmp=$dir/.$key.$$.$ext
+            crop=(); [ "$mode" = crop ] && crop=(--smartcrop centre)
+            vipsthumbnail "$f" -s "$size" "${crop[@]}" -o "$tmp" 2>/dev/null && mv -f "$tmp" "$cand" || rm -f "$tmp"
+        fi
+        [ -s "$cand" ] && out=$cand
+    fi
+    printf '%s\t%s\n' "$f" "$out"
+done

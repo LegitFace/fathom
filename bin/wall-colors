@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# wall-colors <image> : prints the image shrunk to 64 px as an ASCII PPM (P3), for the
+# "Wallpaper" colour preset (config/WallColors.qml picks the colours). Needs vips.
+set -u
+command -v vips >/dev/null || exit 1
+tmp=$(mktemp --suffix=.ppm) || exit 1
+trap 'rm -f "$tmp"' EXIT
+vips thumbnail "$1" "$tmp[ascii]" 64 2>/dev/null || exit 1
+grep -v '^#' "$tmp"

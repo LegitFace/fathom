@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# fathom: run, try, control and install the Fathom shell.
+set -u
+DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+NIRI="${XDG_CONFIG_HOME:-$HOME/.config}/niri"
+HYPR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/fathom"
+MARK="// fathom-try (removed automatically)"
+
+ipc() { qs -p "$DIR" ipc call "$@"; }
+
+# Start the shell with a leaner allocator when one is installed. glibc keeps freed memory from
+# Qt's and the GPU driver's worker threads; jemalloc with short decay hands it back, including the
+# big one-off buffers from decoding wallpapers (measured here: 97 -> 41 MB anonymous at startup;
+# an image wallpaper adds 9 MB instead of 30-56). tcmalloc is the fallback (same startup saving,
+# but it keeps large freed blocks). Apps launched from Fathom don't inherit either (Session.spawn).
+shell() {
+    # Qt's text-input plugin warns on every popup close; it's harmless noise.
+    set -- "$@" qs -p "$DIR" --log-rules "qt.qpa.wayland.textinput=false"
+    local lib
+    for lib in /usr/lib/libjemalloc.so.2 /usr/lib64/libjemalloc.so.2; do
+        [ -e "$lib" ] && { LD_PRELOAD="$lib${LD_PRELOAD:+:$LD_PRELOAD}" MALLOC_CONF=dirty_decay_ms:1000,muzzy_decay_ms:0,narenas:2 "$@"; return; }
+    done
+    for lib in /usr/lib/libtcmalloc_minimal.so.4 /usr/lib64/libtcmalloc_minimal.so.4; do
+        [ -e "$lib" ] && { LD_PRELOAD="$lib${LD_PRELOAD:+:$LD_PRELOAD}" "$@"; return; }
+    done
+    "$@"
+}
+running() { qs -p "$DIR" ipc show >/dev/null 2>&1; }
+
+# Bars and shells that would sit on top of Fathom. Other Quickshell configs count too.
+PAUSE_DEFAULT="waybar noctalia ironbar eww ags astal hyprpanel nwg-panel yambar sfwbar swaybg swww-daemon hyprpaper wpaperd qs quickshell"
+
+# PIDs of running bars/shells, except Fathom itself.
+others() {
+    local name p
+    for name in ${FATHOM_PAUSE:-$PAUSE_DEFAULT}; do
+        for p in $(pgrep -x "$name"); do
+            # Never another Fathom (this one, a copy, a dev instance): only foreign shells.
+            tr '\0' ' ' < "/proc/$p/cmdline" | grep -qiE "fathom|$DIR" || echo "$p"
+        done
+    done
+}
+
+# Run Fathom in place of your current bar/shell; put everything back when it exits.
+try_mode() {
+    local binds=0 was=0 nl=0 pid p saved
+    [ "${1:-}" = "--binds" ] && binds=1
+    if [ "$binds" = 1 ] && [ -z "${NIRI_SOCKET:-}" ]; then
+        echo "fathom: --binds only works on niri; bind the fathom commands in your compositor's config instead." >&2
+        binds=0
+    fi
+    # Already installed with keybinds: nothing to borrow, and the real fathom-binds.kdl must outlive this run.
+    if [ "$binds" = 1 ] && grep -E '^\s*include\s.*"fathom-binds.kdl"' "$NIRI/config.kdl" 2>/dev/null | grep -qvF "$MARK"; then
+        binds=0
+    fi
+    running && { was=1; qs -p "$DIR" kill >/dev/null 2>&1; }
+
+    # Remember each one's exact command line and working directory, so it comes back as it was.
+    saved=$(mktemp -d)
+    for p in $(others); do
+        cp "/proc/$p/cmdline" "$saved/$p.cmd" 2>/dev/null && readlink "/proc/$p/cwd" > "$saved/$p.cwd"
+    done
+
+    restore() {
+        trap - EXIT INT TERM
+        [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
+        if [ "$binds" = 1 ]; then
+            sed -i --follow-symlinks "\|$MARK|d" "$NIRI/config.kdl"   # config.kdl may be a dotfiles symlink
+            [ "$nl" = 1 ] && truncate -s -1 "$NIRI/config.kdl"
+            rm -f "$NIRI/fathom-binds.kdl"
+        fi
+        local back=()
+        for f in "$saved"/*.cmd; do
+            [ -e "$f" ] || continue
+            (cd "$(cat "${f%.cmd}.cwd")" 2>/dev/null; xargs -0 setsid -f < "$f" >/dev/null 2>&1)
+            back+=("$(tr '\0' ' ' < "$f" | cut -d' ' -f1 | xargs basename)")
+        done
+        rm -rf "$saved"
+        echo "fathom: stopped${back[*]:+, restarted ${back[*]}}"
+        [ "$was" = 1 ] && "$DIR/bin/fathom" restart
+    }
+    trap restore EXIT
+    trap 'exit 130' INT TERM
+
+    for f in "$saved"/*.cmd; do
+        [ -e "$f" ] || continue
+        p=$(basename "$f" .cmd)
+        echo "fathom: pausing $(tr '\0' ' ' < "$f")"
+        kill "$p" 2>/dev/null
+    done
+    sleep 0.4
+
+    shell exec env FATHOM_TRY=1 FATHOM_TRY_BINDS=$binds &
+    pid=$!
+
+    if [ "$binds" = 1 ]; then
+        # Wait for the shell to write its binds, then borrow them via an optional include.
+        for _ in $(seq 50); do [ -s "$NIRI/fathom-binds.kdl" ] && break; sleep 0.1; done
+        mkdir -p "$STATE" && cp "$NIRI/config.kdl" "$STATE/config.kdl.before-try"
+        # Only add a newline if the file lacks one (and take it away again on exit), so the file is restored exactly.
+        [ -n "$(tail -c1 "$NIRI/config.kdl")" ] && { nl=1; echo >> "$NIRI/config.kdl"; }
+        printf 'include optional=true "fathom-binds.kdl" %s\n' "$MARK" >> "$NIRI/config.kdl"
+        echo "fathom: keybinds active (backup: $STATE/config.kdl.before-try)"
+    fi
+    echo "fathom: running. Ctrl+C here, or Power menu → Exit Fathom, to go back."
+    wait "$pid"
+    pid=""
+    # Here, not from the EXIT trap: once this function returns, its locals are gone and restore can't see them.
+    restore
+}
+
+install() {
+    mkdir -p "$HOME/.local/bin"
+    ln -sf "$DIR/bin/fathom" "$HOME/.local/bin/fathom"
+    echo "Linked ~/.local/bin/fathom → $DIR/bin/fathom"
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+        cat <<EOF
+
+To make Fathom your shell on Hyprland (back up your config first):
+
+  - start     fathom run            at login, with your config's autostart
+              (and remove the autostart line of your previous bar/shell)
+  - optional  require("fathom")     as the LAST line of hyprland.lua (Lua configs, 0.55+)
+              (then Settings → Windows → "Manage" and/or Settings → Shortcuts → "Write keybinds";
+              Fathom writes decorations and keybinds to ~/.config/hypr/fathom.lua)
+              With a classic hyprland.conf, bind the commands yourself:
+              fathom launcher, fathom screenshot region, fathom lock, … (run "fathom" for the full list)
+  - optional  Settings → Lock → "Lock on startup", if you autologin
+
+Undo: remove those lines and run "fathom uninstall".
+EOF
+        return
+    fi
+    cat <<EOF
+
+To make Fathom your shell, edit $NIRI/config.kdl (back it up first):
+
+  - add       spawn-at-startup "fathom" "run"
+              (and remove the spawn-at-startup line of your previous bar/shell)
+  - optional  Settings → Lock → "Lock on startup", if you autologin
+  - add       include optional=true "fathom.kdl"        after your other includes
+              (then Settings → Windows → "Manage niri decorations"; remove any
+              other include that sets focus-ring/border colours, or keep it before this one)
+  - add       include optional=true "fathom-binds.kdl"  at the END of the file
+              (then Settings → Shortcuts → "Write keybinds")
+
+Undo: remove those lines and run "fathom uninstall".
+EOF
+}
+
+uninstall() {
+    running && qs -p "$DIR" kill >/dev/null 2>&1
+    rm -f "$HOME/.local/bin/fathom" "$NIRI/fathom.kdl" "$NIRI/fathom-binds.kdl" "$HYPR/fathom.lua"
+    echo "Removed the launcher link and generated compositor files."
+    echo "Settings are kept in ${XDG_CONFIG_HOME:-$HOME/.config}/fathom (delete it to reset)."
+    grep -nE 'fathom' "$NIRI/config.kdl" 2>/dev/null && echo "^ these lines in config.kdl still mention fathom; remove them."
+    grep -nE 'fathom' "$HYPR/hyprland.lua" 2>/dev/null && echo "^ these lines in hyprland.lua still mention fathom; remove them."
+}
+
+usage() {
+    cat <<EOF
+usage: fathom <command>
+
+  try [--binds]     run Fathom now, pausing your current bar/shell; restores it on exit.
+                    --binds also borrows Fathom's keybinds (temporary niri include).
+  run               start the shell (for niri spawn-at-startup)
+  kill              stop it
+  restart           stop it and start it again (detached from the terminal)
+  launcher | clipboard | power | lock | notifications | settings | dnd
+  lock-preview      test the lock screen without really locking (Esc leaves)
+  panel <name>      quicksettings | calendar | media | system | ...
+  volume up|down|mute|micMute     brightness up|down
+  screenshot [region|screen|window|panel]
+  ipc <target> <fn> [args]        raw IPC (see: qs -p $DIR ipc show)
+  install | uninstall
+EOF
+}
+
+case "${1:-}" in
+    try) shift; try_mode "$@" ;;
+    run) shell exec ;;
+    kill) qs -p "$DIR" kill ;;
+    # Started by the compositor (like at login), so it outlives the terminal.
+    restart)
+        qs -p "$DIR" kill >/dev/null 2>&1; sleep 0.3
+        if [ -n "${NIRI_SOCKET:-}" ]; then niri msg action spawn -- "$DIR/bin/fathom" run
+        else setsid -f "$DIR/bin/fathom" run >/dev/null 2>&1; fi ;;
+    launcher) ipc launcher toggle ;;
+    clipboard) ipc launcher clipboard ;;
+    power) ipc session menu ;;
+    lock) ipc session lock ;;
+    lock-preview) ipc session lockPreview ;;
+    notifications) ipc notifications center ;;
+    dnd) ipc notifications toggleDnd ;;
+    settings) ipc settings toggle ;;
+    panel) ipc panel toggle "${2:?panel name}" ;;
+    volume) ipc audio "${2:?up|down|mute|micMute}" ;;
+    brightness) ipc brightness "${2:?up|down}" ;;
+    screenshot) ipc screenshot "${2:-region}" ;;
+    ipc) shift; ipc "$@" ;;
+    install) install ;;
+    uninstall) uninstall ;;
+    *) usage ;;
+esac

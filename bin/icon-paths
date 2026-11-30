@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# icon-paths <theme|""> <name>... : prints "name<TAB>path" for each icon name
+# one it can find. Order of preference follows the XDG icon spec loosely: the theme, then hicolor,
+# then pixmaps; scalable first, then the size nearest 64 px. Used instead of Qt's icon engine,
+# which keeps an index of the whole theme in memory (~25 MB here).
+theme=$1
+[ -n "$theme" ] || theme=$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | tr -d "'")
+theme=${theme:-hicolor}
+shift
+names=$(printf '%s\n' "$@")
+# Absolute paths in desktop files: report the ones that exist, so missing files fall back cleanly.
+for n in "$@"; do case $n in /*) [ -f "$n" ] && printf '%s\t%s\n' "$n" "$n" ;; esac; done
+IFS=: read -ra data <<< "${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+dirs=()
+for d in "${data[@]}"; do
+    for t in "$theme" hicolor; do [ -d "$d/icons/$t" ] && dirs+=("$d/icons/$t"); done
+done
+{
+    for d in "$HOME/.local/share/icons" "$HOME/.icons" /usr/share/pixmaps; do
+        [ -d "$d" ] && find "$d" -maxdepth 1 -xtype f \( -name '*.svg' -o -name '*.png' \)
+    done
+    [ ${#dirs[@]} -gt 0 ] && find "${dirs[@]}" -xtype f -path '*/apps/*' \( -name '*.svg' -o -name '*.png' \)
+} 2>/dev/null | awk -v theme="/icons/$theme/" -v names="$names" '
+    BEGIN { k = split(names, list, "\n"); for (i = 1; i <= k; i++) need[list[i]] = 1 }
+    {
+        n = $0; sub(/.*\//, "", n); sub(/\.(svg|png)$/, "", n)
+        if (!(n in need)) next
+        r = index($0, "/pixmaps/") ? 30000 : index($0, theme) ? 0 : index($0, "/hicolor/") ? 20000 : 10000
+        # Upscaling blurs and downscaling does not, so sizes under 64 cost four times as much.
+        if (match($0, /\/[0-9]+x[0-9]+\//)) { s = substr($0, RSTART + 1); s = s + 0; r += (s >= 64 ? s - 64 : (64 - s) * 4) + 1 }
+        else if (index($0, "/scalable/")) r += 0
+        else r += 500
+        if (!(n in best) || r < best[n]) { best[n] = r; path[n] = $0 }
+    }
+    END { for (n in path) print n "\t" path[n] }
+'

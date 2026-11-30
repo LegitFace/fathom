@@ -1,0 +1,4 @@
+dev/out/
+__pycache__/
+*.before-fathom
+site/
