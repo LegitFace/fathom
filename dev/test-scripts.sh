@@ -93,4 +93,29 @@ ok "update: pulls new commit" grep -qx v2 "$T/clone/ver"
 echo dirty >> "$T/clone/ver"
 ok "update: refuses dirty tree" bash -c '! "$1/bin/fathom" update >/dev/null 2>&1' _ "$T/clone"
 
+# fathom install --yes / uninstall on symlinked niri config.kdl and Hyprland hyprland.lua.
+rm -rf "$niri" "$T/dotfiles/config.kdl"; linked $'input {}\nbinds {}\n' "$niri/config.kdl"
+cp "$T/dotfiles/config.kdl" "$T/before-install.kdl"
+HOME=$T/home NIRI_SOCKET=x HYPRLAND_INSTANCE_SIGNATURE= "$bin/fathom" install --yes >/dev/null
+ok "install niri: link created" test -L "$T/home/.local/bin/fathom"
+ok "install niri: block added" grep -q '^// fathom:begin$' "$niri/config.kdl"
+ok "install niri: still a symlink" test -L "$niri/config.kdl"
+HOME=$T/home NIRI_SOCKET=x HYPRLAND_INSTANCE_SIGNATURE= "$bin/fathom" install --yes >/dev/null
+ok "install niri: idempotent" bash -c '[ "$(grep -c "^// fathom:begin$" "$1")" = 1 ]' _ "$niri/config.kdl"
+touch "$niri/fathom.kdl" "$niri/fathom-binds.kdl"
+HOME=$T/home "$bin/fathom" uninstall >/dev/null
+ok "uninstall niri: config.kdl restored byte for byte" cmp -s "$T/before-install.kdl" "$niri/config.kdl"
+ok "uninstall niri: still a symlink" test -L "$niri/config.kdl"
+ok "uninstall niri: link and generated files removed" bash -c '[ ! -e "$1" ] && [ ! -e "$2/fathom.kdl" ] && [ ! -e "$2/fathom-binds.kdl" ]' _ "$T/home/.local/bin/fathom" "$niri"
+
+hypr=$XDG_CONFIG_HOME/hypr
+linked $'hl.config({})\n' "$hypr/hyprland.lua"
+cp "$T/dotfiles/hyprland.lua" "$T/before-hypr.lua"
+HOME=$T/home NIRI_SOCKET= HYPRLAND_INSTANCE_SIGNATURE=x "$bin/fathom" install --yes >/dev/null
+ok "install hypr: block added" grep -q 'pcall(require, "fathom")' "$hypr/hyprland.lua"
+touch "$hypr/fathom.lua"
+HOME=$T/home "$bin/fathom" uninstall >/dev/null
+ok "uninstall hypr: hyprland.lua restored byte for byte" cmp -s "$T/before-hypr.lua" "$hypr/hyprland.lua"
+ok "uninstall hypr: fathom.lua removed" test ! -e "$hypr/fathom.lua"
+
 echo; [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -111,51 +111,97 @@ try_mode() {
 }
 
 install() {
+    local yes=0
+    [ "${1:-}" = "-y" ] || [ "${1:-}" = "--yes" ] && yes=1
+
     mkdir -p "$HOME/.local/bin"
     ln -sf "$DIR/bin/fathom" "$HOME/.local/bin/fathom"
     echo "Linked ~/.local/bin/fathom → $DIR/bin/fathom"
-    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-        cat <<EOF
+    case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "Note: ~/.local/bin is not in your PATH." ;; esac
 
-To make Fathom your shell on Hyprland (back up your config first):
+    local req=() rec=()
+    command -v qs >/dev/null || req+=(quickshell)
+    command -v wl-copy >/dev/null || req+=(wl-clipboard)
+    [ -e /usr/lib/libjemalloc.so.2 ] || [ -e /usr/lib64/libjemalloc.so.2 ] || [ -e /usr/lib/libtcmalloc_minimal.so.4 ] || [ -e /usr/lib64/libtcmalloc_minimal.so.4 ] || rec+=(jemalloc)
+    command -v vipsthumbnail >/dev/null || rec+=(libvips)
+    command -v cava >/dev/null || rec+=(cava)
+    [ ${#req[@]} -gt 0 ] && echo "Missing required packages: ${req[*]}"
+    [ ${#rec[@]} -gt 0 ] && echo "Optional (recommended): ${rec[*]}"
 
-  - start     fathom run            at login, with your config's autostart
-              (and remove the autostart line of your previous bar/shell)
-  - optional  require("fathom")     as the LAST line of hyprland.lua (Lua configs, 0.55+)
-              (then Settings → Windows → "Manage" and/or Settings → Shortcuts → "Write keybinds";
-              Fathom writes decorations and keybinds to ~/.config/hypr/fathom.lua)
-              With a classic hyprland.conf, bind the commands yourself:
-              fathom launcher, fathom screenshot region, fathom lock, … (run "fathom" for the full list)
-  - optional  Settings → Lock → "Lock on startup", if you autologin
-
-Undo: remove those lines and run "fathom uninstall".
-EOF
-        return
+    local cfg="" block="" kind=""
+    if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || { [ -z "${NIRI_SOCKET:-}" ] && [ ! -f "$NIRI/config.kdl" ] && { [ -f "$HYPR/hyprland.lua" ] || [ -f "$HYPR/hyprland.conf" ]; }; }; then
+        if [ -f "$HYPR/hyprland.lua" ]; then
+            kind="hypr-lua"; cfg="$HYPR/hyprland.lua"
+            block=$'-- fathom:begin\nhl.on("hyprland.start", function () hl.exec_cmd("fathom run") end)\npcall(require, "fathom")\n-- fathom:end'
+        elif [ -f "$HYPR/hyprland.conf" ]; then
+            kind="hypr-conf"; cfg="$HYPR/hyprland.conf"
+            block=$'# fathom:begin\nexec-once = fathom run\n# fathom:end'
+        fi
+    elif [ -f "$NIRI/config.kdl" ]; then
+        kind="niri"; cfg="$NIRI/config.kdl"
+        block=$'// fathom:begin\nspawn-at-startup "fathom" "run"\ninclude optional=true "fathom.kdl"\ninclude optional=true "fathom-binds.kdl"\n// fathom:end'
     fi
-    cat <<EOF
 
-To make Fathom your shell, edit $NIRI/config.kdl (back it up first):
+    if [ -z "$cfg" ]; then
+        echo "No niri ($NIRI/config.kdl) or Hyprland config found; wire up 'fathom run' in your compositor config."
+        return 0
+    fi
 
-  - add       spawn-at-startup "fathom" "run"
-              (and remove the spawn-at-startup line of your previous bar/shell)
-  - optional  Settings → Lock → "Lock on startup", if you autologin
-  - add       include optional=true "fathom.kdl"        after your other includes
-              (then Settings → Windows → "Manage niri decorations"; remove any
-              other include that sets focus-ring/border colours, or keep it before this one)
-  - add       include optional=true "fathom-binds.kdl"  at the END of the file
-              (then Settings → Shortcuts → "Write keybinds")
+    if grep -qE '^(//|--|#) fathom:begin$' "$cfg"; then
+        echo "Already configured in $cfg"
+    elif grep -q 'fathom' "$cfg"; then
+        echo "$cfg already mentions fathom; leaving it untouched."
+    else
+        echo
+        echo "Will append to $cfg:"
+        printf '%s\n' "$block" | sed 's/^/  /'
+        local do_edit=0 ans=""
+        if [ "$yes" = 1 ]; then
+            do_edit=1
+        elif [ -t 0 ]; then
+            printf "Apply? [Y/n] "
+            read -r ans
+            case "$ans" in ""|[Yy]*) do_edit=1 ;; esac
+        else
+            echo "Run 'fathom install --yes' to apply automatically, or add the lines above yourself."
+        fi
+        if [ "$do_edit" = 1 ]; then
+            mkdir -p "$STATE"
+            local backup="$STATE/$(basename "$cfg").$(date +%Y%m%d-%H%M%S).bak"
+            cp -L "$cfg" "$backup"
+            [ -s "$cfg" ] && [ -n "$(tail -c1 "$cfg")" ] && echo >> "$cfg"
+            printf '%s\n' "$block" >> "$cfg"
+            echo "Updated $cfg (backup: $backup)"
+        fi
+    fi
 
-Undo: remove those lines and run "fathom uninstall".
-EOF
+    echo
+    echo "Next:"
+    echo "  - Remove your previous bar/shell's autostart line from $cfg if you had one."
+    if [ "$kind" = "hypr-conf" ]; then
+        echo "  - Classic hyprland.conf: bind fathom commands yourself (run 'fathom' for the list)."
+        echo "    Managed decorations and keybinds require Hyprland's Lua config (0.55+)."
+    else
+        echo "  - Optional: enable Settings → Windows (decorations), Shortcuts (keybinds), or Lock (lock on startup)."
+    fi
+    echo "  - Update with 'fathom update'; undo everything with 'fathom uninstall'."
 }
 
 uninstall() {
     running && qs -p "$DIR" kill >/dev/null 2>&1
     rm -f "$HOME/.local/bin/fathom" "$NIRI/fathom.kdl" "$NIRI/fathom-binds.kdl" "$HYPR/fathom.lua"
+    local cfg removed=()
+    for cfg in "$NIRI/config.kdl" "$HYPR/hyprland.lua" "$HYPR/hyprland.conf"; do
+        [ -f "$cfg" ] || continue
+        if grep -qE '^(//|--|#) fathom:begin$' "$cfg"; then
+            sed -i --follow-symlinks -E '/^(\/\/|--|#) fathom:begin$/,/^(\/\/|--|#) fathom:end$/d' "$cfg"
+            removed+=("$cfg")
+        fi
+        grep -nE 'fathom' "$cfg" 2>/dev/null && echo "^ these lines in $cfg still mention fathom; remove them manually."
+    done
     echo "Removed the launcher link and generated compositor files."
+    [ ${#removed[@]} -gt 0 ] && echo "Cleaned fathom block from: ${removed[*]}"
     echo "Settings are kept in ${XDG_CONFIG_HOME:-$HOME/.config}/fathom (delete it to reset)."
-    grep -nE 'fathom' "$NIRI/config.kdl" 2>/dev/null && echo "^ these lines in config.kdl still mention fathom; remove them."
-    grep -nE 'fathom' "$HYPR/hyprland.lua" 2>/dev/null && echo "^ these lines in hyprland.lua still mention fathom; remove them."
 }
 
 update() {
@@ -198,7 +244,7 @@ usage: fathom <command>
   volume up|down|mute|micMute     brightness up|down
   screenshot [region|screen|window|panel]
   ipc <target> <fn> [args]        raw IPC (see: qs -p $DIR ipc show)
-  install | uninstall
+  install [--yes] | uninstall
 EOF
 }
 
@@ -225,7 +271,7 @@ case "${1:-}" in
     brightness) ipc brightness "${2:?up|down}" ;;
     screenshot) ipc screenshot "${2:-region}" ;;
     ipc) shift; ipc "$@" ;;
-    install) install ;;
+    install) shift; install "$@" ;;
     uninstall) uninstall ;;
     *) usage ;;
 esac

@@ -42,30 +42,18 @@ git clone https://github.com/LegitFace/fathom ~/.local/share/fathom
 
 ## Install
 
-Run `~/.local/share/fathom/bin/fathom install` to link `~/.local/bin/fathom`, then wire it into your compositor:
+```sh
+git clone https://github.com/LegitFace/fathom ~/.local/share/fathom
+~/.local/share/fathom/bin/fathom install
+```
 
-### niri
+`fathom install` links `~/.local/bin/fathom`, checks dependencies, backs up your compositor config (`~/.config/niri/config.kdl`, `~/.config/hypr/hyprland.lua`, or `~/.config/hypr/hyprland.conf`), and asks before appending a marked `fathom:begin`…`fathom:end` block for autostart and includes.
 
-Back up `~/.config/niri/config.kdl`, then add:
-
-1. `spawn-at-startup "fathom" "run"` (and remove your previous bar's startup line).
-2. `include optional=true "fathom.kdl"` after other includes, then enable **Settings → Windows → Manage niri decorations**.
-3. `include optional=true "fathom-binds.kdl"` as the **last** line, then enable **Settings → Shortcuts → Write keybinds**.
-4. Optional: **Settings → Lock → Lock on startup**.
-
-### Hyprland
-
-Hyprland support is newer than niri's. Managed decorations and keybinds require Hyprland's Lua config (0.55+); with classic `hyprland.conf`, bind the `fathom` CLI commands yourself.
-
-1. Autostart `fathom run` (e.g. `hl.on("hyprland.start", function () hl.exec_cmd("fathom run") end)`) and remove your previous bar.
-2. Optional (Lua config): add `require("fathom")` as the **last** line of `hyprland.lua`, then enable **Settings → Windows → Manage Hyprland decorations** and/or **Settings → Shortcuts → Write keybinds**.
-3. Optional: **Settings → Lock → Lock on startup**.
-
-### Update & Uninstall
-
-Run `fathom update` to pull the latest commits and restart Fathom if it's running.
-
-To uninstall, remove the lines you added to your compositor config and run `fathom uninstall`. It removes `~/.local/bin/fathom` and generated compositor files (`fathom.kdl`, `fathom-binds.kdl`, `fathom.lua`). Settings remain in `~/.config/fathom`.
+- Remove your previous bar/shell's autostart line from that config if you had one.
+- Optional: enable **Settings → Windows** (decorations), **Settings → Shortcuts** (keybinds), or **Settings → Lock** (lock on startup).
+- On Hyprland, managed decorations and keybinds require a Lua config (0.55+); with classic `hyprland.conf`, bind the `fathom` commands below yourself.
+- **Update:** `fathom update` pulls the latest commits and restarts Fathom if running.
+- **Uninstall:** `fathom uninstall` removes `~/.local/bin/fathom`, generated compositor files, and the `fathom:begin`…`fathom:end` block. Settings stay in `~/.config/fathom`.
 
 ## Keybinds & CLI
 

@@ -98,7 +98,7 @@ Scope {
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
-        onLoaded: root.included = /require\s*\(?\s*["']fathom["']/.test(text())
+        onLoaded: root.included = /(?:require\s*\(?|pcall\s*\(\s*require\s*,)\s*["']fathom["']/.test(text())
         onLoadFailed: root.included = false
     }
 
