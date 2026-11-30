@@ -1,8 +1,8 @@
-# Fathom
+![Fathom](assets/header.png)
 
-A desktop shell for [niri](https://github.com/YaLTeR/niri) and [Hyprland](https://hypr.land), built on [Quickshell](https://quickshell.org).
+Built on [Quickshell](https://quickshell.org) for [niri](https://github.com/YaLTeR/niri) and [Hyprland](https://hypr.land). Designed to stay light (~90 MB PSS, ~0% idle CPU on two monitors) with Vulkan rendering, on-demand popup windows, ten dark/light colour presets, GPU-drawn wallpapers, and live settings.
 
-Built to stay light (~90 MB PSS, ~0% idle CPU on two monitors) with Vulkan rendering, on-demand popup windows, ten dark/light colour presets, GPU-drawn wallpapers, and live settings.
+![Fathom desktop screenshot](assets/screenshot.jpg)
 
 ## Features
 
