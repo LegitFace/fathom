@@ -158,6 +158,30 @@ uninstall() {
     grep -nE 'fathom' "$HYPR/hyprland.lua" 2>/dev/null && echo "^ these lines in hyprland.lua still mention fathom; remove them."
 }
 
+update() {
+    if [ ! -e "$DIR/.git" ]; then
+        echo "fathom: $DIR is not a git checkout; update it the way you installed it." >&2
+        return 1
+    fi
+    if ! git -C "$DIR" diff --quiet || ! git -C "$DIR" diff --cached --quiet; then
+        echo "fathom: local changes in $DIR; commit or stash them before updating." >&2
+        return 1
+    fi
+    local before after
+    before=$(git -C "$DIR" rev-parse HEAD) || return 1
+    git -C "$DIR" pull --ff-only || return 1
+    after=$(git -C "$DIR" rev-parse HEAD)
+    if [ "$before" = "$after" ]; then
+        echo "fathom: already up to date"
+        return 0
+    fi
+    git -C "$DIR" --no-pager log --oneline "$before..$after"
+    if running; then
+        echo "fathom: restarting"
+        "$DIR/bin/fathom" restart
+    fi
+}
+
 usage() {
     cat <<EOF
 usage: fathom <command>
@@ -167,6 +191,7 @@ usage: fathom <command>
   run               start the shell (for niri spawn-at-startup)
   kill              stop it
   restart           stop it and start it again (detached from the terminal)
+  update            pull the latest commits and restart if running
   launcher | clipboard | power | lock | notifications | settings | dnd
   lock-preview      test the lock screen without really locking (Esc leaves)
   panel <name>      quicksettings | calendar | media | system | ...
@@ -186,6 +211,7 @@ case "${1:-}" in
         qs -p "$DIR" kill >/dev/null 2>&1; sleep 0.3
         if [ -n "${NIRI_SOCKET:-}" ]; then niri msg action spawn -- "$DIR/bin/fathom" run
         else setsid -f "$DIR/bin/fathom" run >/dev/null 2>&1; fi ;;
+    update) update ;;
     launcher) ipc launcher toggle ;;
     clipboard) ipc launcher clipboard ;;
     power) ipc session menu ;;

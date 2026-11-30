@@ -61,9 +61,11 @@ Hyprland support is newer than niri's. Managed decorations and keybinds require 
 2. Optional (Lua config): add `require("fathom")` as the **last** line of `hyprland.lua`, then enable **Settings → Windows → Manage Hyprland decorations** and/or **Settings → Shortcuts → Write keybinds**.
 3. Optional: **Settings → Lock → Lock on startup**.
 
-### Uninstall
+### Update & Uninstall
 
-Remove the lines you added to your compositor config and run `fathom uninstall`. It removes `~/.local/bin/fathom` and generated compositor files (`fathom.kdl`, `fathom-binds.kdl`, `fathom.lua`). Settings remain in `~/.config/fathom`.
+Run `fathom update` to pull the latest commits and restart Fathom if it's running.
+
+To uninstall, remove the lines you added to your compositor config and run `fathom uninstall`. It removes `~/.local/bin/fathom` and generated compositor files (`fathom.kdl`, `fathom-binds.kdl`, `fathom.lua`). Settings remain in `~/.config/fathom`.
 
 ## Keybinds & CLI
 

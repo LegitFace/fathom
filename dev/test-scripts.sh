@@ -80,4 +80,17 @@ NIRI_SOCKET=x FATHOM_PAUSE=no-such-bar "$bin/fathom" try --binds >/dev/null 2>&1
 ok "try, installed: config.kdl untouched" cmp -s "$T/before.kdl" "$niri/config.kdl"
 ok "try, installed: binds file kept" test -e "$niri/fathom-binds.kdl"
 
+# fathom update, against a throwaway local bare repo and clone.
+git init -q --bare "$T/origin.git"
+git clone -q "$T/origin.git" "$T/work"
+mkdir -p "$T/work/bin"; cp "$bin/fathom" "$T/work/bin/fathom"; echo v1 > "$T/work/ver"
+git -C "$T/work" add -A && git -C "$T/work" -c user.name=t -c user.email=t@t commit -qm init && git -C "$T/work" push -q origin HEAD
+git clone -q "$T/origin.git" "$T/clone"
+ok "update: already up to date" bash -c '"$1/bin/fathom" update | grep -q "already up to date"' _ "$T/clone"
+echo v2 > "$T/work/ver" && git -C "$T/work" -c user.name=t -c user.email=t@t commit -qam bump && git -C "$T/work" push -q origin HEAD
+"$T/clone/bin/fathom" update >/dev/null 2>&1
+ok "update: pulls new commit" grep -qx v2 "$T/clone/ver"
+echo dirty >> "$T/clone/ver"
+ok "update: refuses dirty tree" bash -c '! "$1/bin/fathom" update >/dev/null 2>&1' _ "$T/clone"
+
 echo; [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
